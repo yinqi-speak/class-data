@@ -133,6 +133,11 @@
         { id: 'sub_math', name: '数学', pwd: 'admin123', admin: true }
       ],
       activeSubject: 'sub_math',
+      /* 姓名显示方式：
+         'real' = 显示真实姓名（家长容易认）
+         'alias' = 显示化名/简称（隐私优先）
+         存入每个学生的 alias 与 realName 两个字段，切换只影响显示。 */
+      nameMode: 'real',
       students: [], exams: [], scores: [], kps: [], wrong: [], perf: [], growth: [], notes: [],
       cloud: {
         enabled: false, mode: 'github',
@@ -193,6 +198,16 @@
     for (var i = 0; i < db.students.length; i++) if (db.students[i].code === c) return db.students[i];
     return null;
   }
+  /* 学生显示名：按 db.nameMode 决定用真名还是化名。
+     兼容老数据：只有 alias 的，就用 alias。 */
+  function displayName(db, stu) {
+    if (!stu) return '—';
+    if ((db && db.nameMode) === 'alias') {
+      return stu.alias || stu.realName || '—';
+    }
+    return stu.realName || stu.alias || '—';
+  }
+
   function studentById(db, id) {
     for (var i = 0; i < db.students.length; i++) if (db.students[i].id === id) return db.students[i];
     return null;
@@ -336,7 +351,7 @@
   function normalize(db) {
     var out = clone(emptyDB());
     if (!db || typeof db !== 'object') return out;
-    ['version', 'className', 'adminHash', '_updatedAt', 'term', 'activeSubject'].forEach(function (k) { if (db[k] != null) out[k] = db[k]; });
+    ['version', 'className', 'adminHash', '_updatedAt', 'term', 'activeSubject', 'nameMode'].forEach(function (k) { if (db[k] != null) out[k] = db[k]; });
     ['students', 'exams', 'scores', 'kps', 'wrong', 'perf', 'growth', 'notes', 'subjects'].forEach(function (k) {
       if (Array.isArray(db[k])) out[k] = db[k];
     });
@@ -365,6 +380,7 @@
     upsertScore: upsertScore, addStudent: addStudent,
     /* 科目账号 */
     findBySubjectPwd: findBySubjectPwd, subjectById: subjectById,
-    isAdminSubject: isAdminSubject, subjectOf: subjectOf, filterBySubject: filterBySubject
+    isAdminSubject: isAdminSubject, subjectOf: subjectOf, filterBySubject: filterBySubject,
+    displayName: displayName
   };
 });
