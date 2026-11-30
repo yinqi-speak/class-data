@@ -711,9 +711,10 @@
     syncTopbarOffset();
     var stu = S.studentById(state.db, state.studentId);
     if (!stu) { doLogout(); return; }
-    $('#parent-title').textContent = stu.alias + '的成长档案';
-    $('#child-avatar').textContent = stu.alias.slice(-1);
-    $('#child-name').textContent = stu.alias + '（化名）';
+    var dn = S.displayName(state.db, stu);
+    $('#parent-title').textContent = dn + '的成长档案';
+    $('#child-avatar').textContent = dn.slice(-1);
+    $('#child-name').textContent = dn + (state.db.nameMode === 'alias' ? '（化名）' : '');
     $('#child-sub').textContent = '编号 ' + stu.code + ' · ' + (state.db.className || '');
     var ser = S.scoreSeries(state.db, stu.id);
     var last = ser.filter(function (p) { return p.score != null; }).slice(-1)[0];
@@ -882,8 +883,8 @@
     h += '<div class="section-title">需要关注</div><div class="card">';
     if (!att.length) h += emptyBox('暂无明显退步或低于班均的同学', '✅');
     else att.forEach(function (a) {
-      h += '<div class="list-item"><span class="avatar sm">' + esc(a.student.alias.slice(-1)) + '</span>' +
-        '<span class="grow"><b>' + esc(a.student.alias) + '</b> <span class="muted">' + esc(a.student.code) + '</span>' +
+      h += '<div class="list-item"><span class="avatar sm">' + esc(S.displayName(db, a.student).slice(-1)) + '</span>' +
+        '<span class="grow"><b>' + esc(S.displayName(db, a.student)) + '</b> <span class="muted">' + esc(a.student.code) + '</span>' +
         '<br><span class="muted">' + esc(a.reasons.join('；')) + '</span></span>' +
         '<span class="chip red">' + a.score + ' 分</span></div>';
     });
@@ -901,7 +902,7 @@
       .filter(function (r) { return r.v != null; }).sort(function (a, b) { return b.v - a.v; });
     if (!rows.length) return emptyBox('这次考试还没录分', '📝');
     return rows.map(function (r) {
-      return '<div style="margin-bottom:9px"><div class="row-between"><span class="grow ellipsis">' + esc(r.s.alias) +
+      return '<div style="margin-bottom:9px"><div class="row-between"><span class="grow ellipsis">' + esc(S.displayName(db, r.s)) +
         '</span><b>' + r.v + '</b></div>' +
         '<div class="bar-track"><div class="bar-fill ' + (r.v < 60 ? 'bad' : r.v < 75 ? 'warn' : '') +
         '" style="width:' + r.v + '%"></div></div></div>';
@@ -912,7 +913,7 @@
   function tStudents() {
     var db = state.db, q = state.filterStudent.trim().toLowerCase();
     var list = db.students.filter(function (s) {
-      return !q || s.code.indexOf(q) >= 0 || s.alias.toLowerCase().indexOf(q) >= 0;
+      return !q || s.code.indexOf(q) >= 0 || s.alias.toLowerCase().indexOf(q) >= 0 || (s.realName || '').indexOf(q) >= 0;
     });
     var h = '<div class="card"><div class="card-head"><h3>学生名册</h3>' +
       '<button class="btn btn-primary btn-sm" data-act="stu-add">＋ 添加学生</button></div>' +
@@ -921,8 +922,9 @@
       '<div class="notice">隐私约定：名册只填<b>编号 + 化名</b>，不要填真实姓名。家长密码每位学生独立，点学生可复制分发条。</div>';
     if (!list.length) h += emptyBox('还没有学生，点右上角添加', '👧');
     else list.forEach(function (s) {
-      h += '<div class="list-item"><span class="avatar">' + esc(s.alias.slice(-1)) + '</span>' +
-        '<span class="grow" data-act="stu-detail" data-id="' + esc(s.id) + '"><b>' + esc(s.alias) + '</b>' +
+      var _dn = S.displayName(db, s);
+      h += '<div class="list-item"><span class="avatar">' + esc(_dn.slice(-1)) + '</span>' +
+        '<span class="grow" data-act="stu-detail" data-id="' + esc(s.id) + '"><b>' + esc(_dn) + '</b>' +
         '<br><span class="muted">' + esc(s.code) + ' · 密码 ' + esc(s.pwd) + '</span></span>' +
         '<button class="link-btn" data-act="stu-detail" data-id="' + esc(s.id) + '">详情</button></div>';
     });
@@ -956,8 +958,8 @@
       else db.students.forEach(function (s) {
         var v = S.scoreOf(db, cur, s.id);
         h += '<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)">' +
-          '<span class="avatar sm">' + esc(s.alias.slice(-1)) + '</span>' +
-          '<span class="grow ellipsis">' + esc(s.alias) + ' <span class="muted">' + esc(s.code) + '</span></span>' +
+          '<span class="avatar sm">' + esc(S.displayName(db, s).slice(-1)) + '</span>' +
+          '<span class="grow ellipsis">' + esc(S.displayName(db, s)) + ' <span class="muted">' + esc(s.code) + '</span></span>' +
           '<input type="number" inputmode="decimal" min="0" max="100" step="0.5" style="width:88px;min-height:38px;text-align:center" ' +
           'data-score-input="1" data-exam="' + esc(cur) + '" data-stu="' + esc(s.id) + '" value="' + (v == null ? '' : v) + '" placeholder="未录">' +
           '</div>';
@@ -986,7 +988,7 @@
     else list.forEach(function (x) {
       var stu = S.studentById(db, x.studentId);
       h += '<div class="list-item"><span class="chip ' + perfChip(x.kind) + '">' + esc(x.kind) + '</span>' +
-        '<span class="grow"><b>' + esc(stu ? stu.alias : '—') + '</b> ' + esc(x.note) +
+        '<span class="grow"><b>' + esc(stu ? S.displayName(db, stu) : '—') + '</b> ' + esc(x.note) +
         '<br><span class="muted">' + esc(x.date) + '</span></span>' +
         '<button class="danger-link" data-act="perf-del" data-id="' + esc(x.id) + '">删</button></div>';
     });
@@ -1004,8 +1006,8 @@
     if (!list.length) h += emptyBox('还没有成长记录', '🌱');
     else list.forEach(function (g) {
       var stu = S.studentById(db, g.studentId);
-      h += '<div class="list-item" style="align-items:flex-start"><span class="avatar sm">' + esc(stu ? stu.alias.slice(-1) : '?') + '</span>' +
-        '<span class="grow"><b>' + esc(g.title) + '</b> <span class="muted">' + esc(stu ? stu.alias : '') + ' · ' + esc(g.date) + '</span>' +
+      h += '<div class="list-item" style="align-items:flex-start"><span class="avatar sm">' + esc(stu ? S.displayName(db, stu).slice(-1) : '?') + '</span>' +
+        '<span class="grow"><b>' + esc(g.title) + '</b> <span class="muted">' + esc(stu ? S.displayName(db, stu) : '') + ' · ' + esc(g.date) + '</span>' +
         '<div class="muted" style="margin-top:3px">' + esc((g.text || '').slice(0, 60)) + ((g.text || '').length > 60 ? '…' : '') + '</div>' +
         (g.photos && g.photos.length ? '<span class="chip blue">📷 ' + g.photos.length + ' 张</span>' : '') + '</span>' +
         '<button class="link-btn" data-act="growth-view" data-id="' + esc(g.id) + '">看</button> ' +
@@ -1017,7 +1019,7 @@
     if (!db.notes.length) h += emptyBox('还没有评语', '💬');
     else db.notes.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (n) {
       var stu = S.studentById(db, n.studentId);
-      h += '<div class="note-card"><div class="note-meta">' + esc(stu ? stu.alias : '—') + ' · ' + esc(n.date) +
+      h += '<div class="note-card"><div class="note-meta">' + esc(stu ? S.displayName(db, stu) : '—') + ' · ' + esc(n.date) +
         ' <button class="danger-link" style="float:right" data-act="note-del" data-id="' + esc(n.id) + '">删</button></div>' +
         '<div class="note-text">' + esc(n.text) + '</div></div>';
     });
@@ -1075,6 +1077,22 @@
       '<div class="form-row"><label>本账号登录密码（' + esc(((S.subjectById(db, state.subjectId) || {}).name) || '数学') + '，留空表示不改）</label>' +
       '<input id="set-admin" type="password" placeholder="新密码，至少 4 位"></div>' +
       '<button class="btn btn-primary btn-block" data-act="set-save">保存设置</button></div>';
+
+    /* 姓名显示方式 */
+    var nm = db.nameMode || 'real';
+    h += '<div class="card"><div class="card-head"><h3>学生姓名显示</h3>' +
+      '<span class="sub">' + (nm === 'alias' ? '当前：化名' : '当前：真实姓名') + '</span></div>' +
+      '<div class="notice red"><b>注意：</b>本系统的数据存放在<b>公开</b>仓库里，' +
+      '任何拿到家长网址的人都能看到学生姓名。' +
+      '选「真实姓名」家长更容易认领，但姓名属于个人信息；' +
+      '选「化名」更安全，家长靠编号+密码仍能进自己孩子的页面。</div>' +
+      '<div class="theme-pick">' +
+        '<button class="theme-opt' + (nm === 'real' ? ' on' : '') + '" data-act="name-mode" data-mode="real">' +
+          '<b>显示真实姓名</b><small>家长一眼认出，方便使用</small></button>' +
+        '<button class="theme-opt' + (nm === 'alias' ? ' on' : '') + '" data-act="name-mode" data-mode="alias">' +
+          '<b>显示化名</b><small>隐私优先，靠编号区分</small></button>' +
+      '</div>' +
+      '<div class="muted" style="margin-top:8px">切换只影响显示，数据不变，随时可换回。</div></div>';
 
     h += '<div class="card"><div class="card-head"><h3>科目与老师账号</h3>' +
       '<span class="sub">当前登录：' + esc(((S.subjectById(db, state.subjectId) || {}).name) || '数学') +
@@ -1182,7 +1200,7 @@
     if (!db.students.length) h += emptyBox('名册为空', '👧');
     else db.students.forEach(function (s) {
       h += '<div class="row" style="padding:6px 0;border-bottom:1px dashed var(--line)">' +
-        '<span class="grow">' + esc(s.alias) + ' <span class="muted">' + esc(s.code) + ' / ' + esc(s.pwd) + '</span></span>' +
+        '<span class="grow">' + esc(S.displayName(db, s)) + ' <span class="muted">' + esc(s.code) + ' / ' + esc(s.pwd) + '</span></span>' +
         '<button class="link-btn" data-act="copy-pwd" data-id="' + esc(s.id) + '">复制</button></div>';
     });
     h += '</div>';
@@ -1253,6 +1271,13 @@
       }); break;
       /* 设置 */
       case 'theme': applyTheme(el.dataset.theme); renderTeacher(); toast('外观已切换'); break;
+      case 'name-mode': {
+        db.nameMode = el.dataset.mode;
+        persist('已切换为' + (db.nameMode === 'alias' ? '化名显示' : '真实姓名显示'));
+        renderTeacher();
+        toast(db.nameMode === 'alias' ? '现在显示化名' : '现在显示真实姓名');
+        break;
+      }
       case 'subject-pick': {
         db.activeSubject = el.dataset.id;
         persist('已切换到' + ((db.subjects.filter(function (s) { return s.id === el.dataset.id; })[0] || {}).name || ''));
@@ -1405,7 +1430,7 @@
 
   function copyPwd(id) {
     var s = S.studentById(state.db, id); if (!s) return;
-    var txt = '【' + (state.db.className || '班级') + '】' + s.alias + '（化名）\n学生编号：' + s.code +
+    var txt = '【' + (state.db.className || '班级') + '】' + S.displayName(state.db, s) + '\n学生编号：' + s.code +
       '\n访问密码：' + s.pwd + '\n请单独保管，不要转发。';
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(function () { toast('已复制，可粘贴发给家长'); },
@@ -1434,7 +1459,7 @@
   function stuOptions(sel) {
     return state.db.students.map(function (s) {
       return '<option value="' + esc(s.id) + '"' + (s.id === sel ? ' selected' : '') + '>' +
-        esc(s.alias) + '（' + esc(s.code) + '）</option>';
+        esc(S.displayName(state.db, s)) + '（' + esc(s.code) + '）</option>';
     }).join('');
   }
   function examOptions(sel, withAll) {
@@ -1471,7 +1496,7 @@
     var s = S.studentById(state.db, id); if (!s) return;
     var ser = S.scoreSeries(state.db, id);
     var g = S.growthOf(state.db, id), n = S.notesOf(state.db, id);
-    var body = '<div class="notice green">' + esc(s.alias) + ' · 编号 ' + esc(s.code) + ' · 密码 ' + esc(s.pwd) + '</div>' +
+    var body = '<div class="notice green">' + esc(S.displayName(state.db, s)) + ' · 编号 ' + esc(s.code) + ' · 密码 ' + esc(s.pwd) + '</div>' +
       '<div class="kv"><span>最近得分</span><span>' + (ser.filter(function (p) { return p.score != null; }).slice(-1)[0] || {}).score + '</span></div>' +
       '<div class="kv"><span>成长记录</span><span>' + g.length + ' 条</span></div>' +
       '<div class="kv"><span>老师评语</span><span>' + n.length + ' 条</span></div>' +
@@ -1589,7 +1614,7 @@
     state.db.growth.forEach(function (x) { if (x.id === id) g = x; });
     if (!g) return;
     var s = S.studentById(state.db, g.studentId);
-    var body = '<div class="muted">' + esc(s ? s.alias : '') + ' · ' + esc(g.date) + '</div>' +
+    var body = '<div class="muted">' + esc(s ? S.displayName(state.db, s) : '') + ' · ' + esc(g.date) + '</div>' +
       '<h3 style="margin:6px 0 10px">' + esc(g.title) + '</h3>' +
       '<div class="note-text">' + esc(g.text || '') + '</div>' +
       (g.photos && g.photos.length ? '<div class="tl-photos">' + g.photos.map(function (src) {
