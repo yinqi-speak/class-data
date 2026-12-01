@@ -6,6 +6,7 @@
   'use strict';
 
   var S = window.Store;
+  var QP = window.QuickParse;
   var KEY = 'class-growth-v1';
   var SESSION = 'class-growth-session-v1';
   var THEME_KEY = 'class-growth-theme-v1';
@@ -857,17 +858,207 @@
     renderBadge();
     var p = $('#teacher-page');
     var t = state.teacherTab;
-    if (t === 't-home') p.innerHTML = tHome();
+    if (t === 't-quick') p.innerHTML = tQuick();
+    else if (t === 't-home') p.innerHTML = tHome();
     else if (t === 't-students') p.innerHTML = tStudents();
     else if (t === 't-scores') p.innerHTML = tScores();
     else if (t === 't-perf') p.innerHTML = tPerf();
     else if (t === 't-growth') p.innerHTML = tGrowth();
     else p.innerHTML = tSettings();
-    $('#fab-add').hidden = (t === 't-home' || t === 't-settings');
+    $('#fab-add').hidden = (t === 't-quick' || t === 't-home' || t === 't-settings');
     bindTeacherPage();
   }
   function stat(num, lbl) {
     return '<div class="stat"><div class="num">' + esc(num) + '</div><div class="lbl">' + esc(lbl) + '</div></div>';
+  }
+
+  /* ============================================================
+   *  速记页：说一句话 / 打一行字 → 自动找学生 → 记录
+   * ============================================================ */
+  function tQuick() {
+    var db = state.db;
+    var pending = state.quickPreview || null;
+    var h = '';
+
+    h += '<div class="card"><div class="card-head"><h3>一句话速记</h3>' +
+      '<span class="sub">' + db.students.length + ' 名学生</span></div>' +
+      '<div class="notice green">说或打一句话，带上学生姓名，例如：<br>' +
+      '<b>「曹名瑞 上课发言积极，讲清了应用题」</b><br>' +
+      '<b>「陈梓欣 作业没交，提醒一下」</b><br>' +
+      '系统自动认出是谁、判断是表现还是成长记录。</div>' +
+      '<div class="form-row"><label>要说的话</label>' +
+      '<textarea id="quick-input" placeholder="曹名瑞 上课发言积极，讲清了应用题思路" style="min-height:80px"></textarea></div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+      '<button class="btn btn-primary grow" data-act="quick-parse">识别并预览</button>' +
+      '<button class="btn btn-ghost" data-act="quick-voice" id="quick-voice-btn">🎤 说话</button>' +
+      '</div></div>';
+
+    if (pending) {
+      h += '<div class="card"><div class="card-head"><h3>确认一下</h3>' +
+        '<button class="link-btn" data-act="quick-cancel">取消</button></div>';
+
+      if (pending.error) {
+        h += '<div class="notice red">' + esc(pending.error) + '</div>';
+      } else {
+        // 学生（可能多个）
+        h += '<div class="kv"><span>记录给</span><span><b>' +
+          pending.students.map(function (s) { return esc(S.displayName(db, s)); }).join('、') +
+          '</b></span></div>';
+        // 类型
+        h += '<div class="kv"><span>类型</span><span>' +
+          (pending.isGrowth ? '<span class="chip blue">成长记录</span>' : '<span class="chip green">' + esc(pending.kind || '表现') + '</span>') +
+          '</span></div>';
+        // 内容
+        h += '<div class="kv"><span>内容</span><span style="text-align:right;max-width:65%">' + esc(pending.text) + '</span></div>';
+
+        // 类型可改
+        h += '<div class="form-row" style="margin-top:12px"><label>改类型（如果不准）</label>' +
+          '<div class="pill-row" id="quick-kinds">' +
+          ['表现', '成长'].map(function (k) {
+            var on = (k === '成长') === !!pending.isGrowth;
+            return '<span class="pill' + (on ? ' on' : '') + '" data-qk="' + k + '">' + k + '</span>';
+          }).join('') +
+          '</div></div>';
+
+        // 表现类型细分
+        if (!pending.isGrowth) {
+          h += '<div class="form-row"><label>表现类别</label><div class="pill-row" id="quick-perfkind">' +
+            ['发言', '进步', '作业', '互助', '提醒', '待改进'].map(function (k) {
+              return '<span class="pill' + (k === pending.kind ? ' on' : '') + '" data-pk="' + k + '">' + k + '</span>';
+            }).join('') + '</div></div>';
+        }
+
+        if (pending.ambiguous && pending.ambiguous.length > 1) {
+          h += '<div class="notice">这句话提到了 <b>' + pending.ambiguous.length + ' 位学生</b>，' +
+            '保存后每人各记一条。如果只想记一个人，请删掉其他人的名字重说。</div>';
+        }
+
+        h += '<button class="btn btn-primary btn-block" data-act="quick-save">确认记录</button>';
+      }
+      h += '</div>';
+    }
+
+    // 最近速记
+    var recent = [];
+    db.perf.slice(-5).reverse().forEach(function (p) {
+      recent.push({ t: 'perf', date: p.date, stu: S.studentById(db, p.studentId), kind: p.kind, text: p.note });
+    });
+    db.growth.slice(-5).reverse().forEach(function (g) {
+      recent.push({ t: 'growth', date: g.date, stu: S.studentById(db, g.studentId), kind: '成长', text: g.title + (g.text ? '：' + g.text : '') });
+    });
+    recent.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+
+    h += '<div class="section-title">最近记的（' + recent.length + '）</div><div class="card">';
+    if (!recent.length) h += emptyBox('还没有记录', '✏️');
+    else recent.slice(0, 8).forEach(function (r) {
+      h += '<div class="list-item"><span class="chip ' + (r.t === 'growth' ? 'blue' : 'green') + '">' + esc(r.kind) + '</span>' +
+        '<span class="grow"><b>' + esc(r.stu ? S.displayName(db, r.stu) : '—') + '</b> ' + esc((r.text || '').slice(0, 40)) +
+        '<br><span class="muted">' + esc(r.date) + '</span></span></div>';
+    });
+    h += '</div>';
+    return h;
+  }
+
+  /* 识别一句话 → 存到 state.quickPreview → 重渲染 */
+  function doQuickParse() {
+    var el = $('#quick-input');
+    var text = el ? el.value : '';
+    var db = state.db;
+    if (!text.trim()) { toast('先说点什么'); return; }
+    state.quickDraft = text;
+
+    var r = QP.parse(text, db.students);
+    if (!r.ok) {
+      state.quickPreview = { error: r.errors.join('；'), raw: text };
+      renderTeacher();
+      return;
+    }
+    state.quickPreview = {
+      students: r.students, text: r.text, kind: r.kind || '发言',
+      isGrowth: r.isGrowth, ambiguous: r.ambiguous, raw: text
+    };
+    renderTeacher();
+  }
+
+  /* 确认记录 → 写入 perf 或 growth */
+  function doQuickSave() {
+    var pv = state.quickPreview;
+    if (!pv || pv.error || !pv.students || !pv.students.length) { toast('没有可保存的内容'); return; }
+    var today = S.today();
+    var subjectId = state.subjectId || 'sub_math';
+    var nPerf = 0, nGrowth = 0;
+
+    pv.students.forEach(function (stu) {
+      if (pv.isGrowth) {
+        state.db.growth.push({
+          id: S.uid('gr'), studentId: stu.id, date: today,
+          title: (pv.text || '成长记录').slice(0, 20),
+          text: pv.text || '', photos: [], subjectId: subjectId
+        });
+        nGrowth++;
+      } else {
+        state.db.perf.push({
+          id: S.uid('pf'), studentId: stu.id, kind: pv.kind || '发言',
+          date: today, note: pv.text || '', subjectId: subjectId
+        });
+        nPerf++;
+      }
+    });
+
+    state.quickPreview = null;
+    persist('已记录');
+    renderTeacher();
+    var msg = [];
+    if (nPerf) msg.push('表现 ' + nPerf + ' 条');
+    if (nGrowth) msg.push('成长 ' + nGrowth + ' 条');
+    toast('已保存：' + msg.join('、'));
+  }
+
+  /* 语音输入：用浏览器自带 Web Speech API（免费，不给第三方）
+     Chrome/Edge 支持；不支持的浏览器提示改用打字。 */
+  var voiceRec = null;
+  function startVoiceInput() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast('这个浏览器不支持语音，请直接打字（推荐用 Chrome/Edge）');
+      return;
+    }
+    if (voiceRec) { try { voiceRec.stop(); } catch (e) {} voiceRec = null; }
+
+    var rec = new SR();
+    rec.lang = 'zh-CN';
+    rec.continuous = false;
+    rec.interimResults = true;
+    voiceRec = rec;
+
+    var btn = $('#quick-voice-btn');
+    if (btn) btn.textContent = '🎤 正在听…';
+
+    var finalText = '';
+    rec.onresult = function (ev) {
+      var interim = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finalText += t;
+        else interim += t;
+      }
+      var ta = $('#quick-input');
+      if (ta) ta.value = (finalText + interim).trim();
+    };
+    rec.onerror = function (ev) {
+      var m = { 'not-allowed': '没有麦克风权限，请在浏览器设置里允许', 'no-speech': '没听到声音，再试一次', 'network': '网络问题，语音识别需要联网' };
+      toast(m[ev.error] || ('语音出错：' + ev.error));
+      if (btn) btn.textContent = '🎤 说话';
+      voiceRec = null;
+    };
+    rec.onend = function () {
+      if (btn) btn.textContent = '🎤 说话';
+      voiceRec = null;
+      // 说完自动识别
+      var ta = $('#quick-input');
+      if (ta && ta.value.trim()) doQuickParse();
+    };
+    try { rec.start(); } catch (e) { toast('启动语音失败：' + e.message); if (btn) btn.textContent = '🎤 说话'; }
   }
 
   function tHome() {
@@ -1210,6 +1401,35 @@
   /* ---------------- 老师端事件绑定 ---------------- */
   function bindTeacherPage() {
     var t = state.teacherTab;
+
+    /* 速记页：类型切换 pill */
+    if (t === 't-quick') {
+      $$('#quick-kinds .pill').forEach(function (p) {
+        p.onclick = function () {
+          if (!state.quickPreview) return;
+          state.quickPreview.isGrowth = (p.dataset.qk === '成长');
+          renderTeacher();
+        };
+      });
+      $$('#quick-perfkind .pill').forEach(function (p) {
+        p.onclick = function () {
+          if (!state.quickPreview) return;
+          state.quickPreview.kind = p.dataset.pk;
+          renderTeacher();
+        };
+      });
+      var qi = $('#quick-input');
+      if (qi) {
+        // 回车（Ctrl+Enter）直接识别
+        qi.onkeydown = function (ev) {
+          if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') { ev.preventDefault(); doQuickParse(); }
+        };
+        // 保留上次输入
+        if (state.quickDraft && !qi.value) qi.value = state.quickDraft;
+        qi.oninput = function () { state.quickDraft = qi.value; };
+      }
+    }
+
     if (t === 't-students') {
       var si = $('#stu-search');
       if (si) si.oninput = function () {
@@ -1271,6 +1491,11 @@
       }); break;
       /* 设置 */
       case 'theme': applyTheme(el.dataset.theme); renderTeacher(); toast('外观已切换'); break;
+      /* ---- 速记 ---- */
+      case 'quick-parse': doQuickParse(); break;
+      case 'quick-cancel': state.quickPreview = null; renderTeacher(); break;
+      case 'quick-save': doQuickSave(); break;
+      case 'quick-voice': startVoiceInput(); break;
       case 'name-mode': {
         db.nameMode = el.dataset.mode;
         persist('已切换为' + (db.nameMode === 'alias' ? '化名显示' : '真实姓名显示'));
