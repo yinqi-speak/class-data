@@ -760,7 +760,7 @@
     if (perf.length) {
       h += '<div class="section-title">课堂小亮点</div><div class="card">';
       perf.slice(0, 3).forEach(function (x) {
-        h += '<div class="kv"><span>' + esc(x.date) + ' · ' + esc(x.kind) + '</span><span class="grow" style="text-align:right">' + esc(x.note) + '</span></div>';
+        h += '<div class="kv"><span>' + esc(x.date) + ' · ' + esc(normalizeKind(x.kind, x.note)) + '</span><span class="grow" style="text-align:right">' + esc(x.note) + '</span></div>';
       });
       h += '</div>';
     }
@@ -797,7 +797,7 @@
     if (perf.length) {
       h += '<div class="section-title">课堂表现记录</div><div class="card">';
       perf.forEach(function (x) {
-        h += '<div class="list-item"><span class="chip ' + perfChip(x.kind) + '">' + esc(x.kind) + '</span>' +
+        h += '<div class="list-item"><span class="chip ' + perfChip(normalizeKind(x.kind, x.note)) + '">' + esc(normalizeKind(x.kind, x.note)) + '</span>' +
           '<span class="grow">' + esc(x.note) + '<br><span class="muted">' + esc(x.date) + '</span></span></div>';
       });
       h += '</div>';
@@ -812,10 +812,27 @@
     var cls = sid === 'sub_math' ? 'green' : (sid === 'sub_cn' ? 'amber' : 'blue');
     return '<span class="chip ' + cls + '" style="margin-right:6px">' + esc(name) + '</span>';
   }
+  /* 课堂表现只有两类：上课表现 / 下课表现 */
+  var PERF_KINDS = ['上课表现', '下课表现'];
+  /* 老版本有多种细分类型（发言/进步/作业/互助/提醒/待改进），
+     读取时统一映射到两类，避免老记录变成"未知类型"。
+     规则：明显是课后场景的归"下课表现"，其余都算"上课表现"。 */
+  function normalizeKind(kind, note) {
+    var k = String(kind || '').trim();
+    var n = String(note || '');
+    if (k === '上课表现' || k === '下课表现') return k;
+    // 老数据按内容判断
+    var afterWords = ['下课', '课间', '放学', '午休', '值日', '扫地', '操场', '走廊', '食堂', '排队'];
+    if (afterWords.some(function (w) { return n.indexOf(w) >= 0; })) return '下课表现';
+    if (k === '互助' || k === '作业') {
+      // 作业抽查多在课后/课间，互助多发生在课下，但不确定，默认上课
+      return '上课表现';
+    }
+    return '上课表现';
+  }
   function perfChip(kind) {
-    if (kind === '进步' || kind === '发言' || kind === '互助') return 'green';
-    if (kind === '待改进' || kind === '提醒') return 'red';
-    return 'blue';
+    if (kind === '下课表现') return 'blue';
+    return 'green';
   }
   function tlItem(g, withPhotos) {
     var h = '<div class="tl-item"><div class="tl-date">' + subjectTag(g) + esc(g.date) + '</div>' +
@@ -906,7 +923,7 @@
           '</b></span></div>';
         // 类型
         h += '<div class="kv"><span>类型</span><span>' +
-          (pending.isGrowth ? '<span class="chip blue">成长记录</span>' : '<span class="chip green">' + esc(pending.kind || '表现') + '</span>') +
+          (pending.isGrowth ? '<span class="chip blue">成长记录</span>' : '<span class="chip green">' + esc(pending.kind || '上课表现') + '</span>') +
           '</span></div>';
         // 内容
         h += '<div class="kv"><span>内容</span><span style="text-align:right;max-width:65%">' + esc(pending.text) + '</span></div>';
@@ -920,10 +937,10 @@
           }).join('') +
           '</div></div>';
 
-        // 表现类型细分
+        // 表现类型：只分上课表现 / 下课表现
         if (!pending.isGrowth) {
           h += '<div class="form-row"><label>表现类别</label><div class="pill-row" id="quick-perfkind">' +
-            ['发言', '进步', '作业', '互助', '提醒', '待改进'].map(function (k) {
+            PERF_KINDS.map(function (k) {
               return '<span class="pill' + (k === pending.kind ? ' on' : '') + '" data-pk="' + k + '">' + k + '</span>';
             }).join('') + '</div></div>';
         }
@@ -974,10 +991,18 @@
       return;
     }
     state.quickPreview = {
-      students: r.students, text: r.text, kind: r.kind || '发言',
+      students: r.students, text: r.text, kind: guessPerfKind(text, r.kind),
       isGrowth: r.isGrowth, ambiguous: r.ambiguous, raw: text
     };
     renderTeacher();
+  }
+
+  /* 判断是上课还是下课表现：按内容里的场景词 */
+  function guessPerfKind(text, oldKind) {
+    var t = String(text || '');
+    var afterWords = ['下课', '课间', '放学', '午休', '值日', '扫地', '操场', '走廊', '食堂', '排队', '打闹', '帮助同学'];
+    if (afterWords.some(function (w) { return t.indexOf(w) >= 0; })) return '下课表现';
+    return '上课表现';
   }
 
   /* 确认记录 → 写入 perf 或 growth */
@@ -998,7 +1023,7 @@
         nGrowth++;
       } else {
         state.db.perf.push({
-          id: S.uid('pf'), studentId: stu.id, kind: pv.kind || '发言',
+          id: S.uid('pf'), studentId: stu.id, kind: pv.kind || '上课表现',
           date: today, note: pv.text || '', subjectId: subjectId
         });
         nPerf++;
@@ -1174,11 +1199,11 @@
     var list = db.perf.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var h = '<div class="card"><div class="card-head"><h3>课堂表现</h3>' +
       '<button class="btn btn-primary btn-sm" data-act="perf-add">＋ 记一笔</button></div>' +
-      '<div class="notice">轻量打点：发言、作业、进步、互助、提醒。写一句具体事实，期末写评语时能用得上。</div>';
+      '<div class="notice">轻量打点：上课表现、下课表现。写一句具体事实，期末写评语时能用得上。</div>';
     if (!list.length) h += emptyBox('还没有记录', '🌟');
     else list.forEach(function (x) {
       var stu = S.studentById(db, x.studentId);
-      h += '<div class="list-item"><span class="chip ' + perfChip(x.kind) + '">' + esc(x.kind) + '</span>' +
+      h += '<div class="list-item"><span class="chip ' + perfChip(normalizeKind(x.kind, x.note)) + '">' + esc(normalizeKind(x.kind, x.note)) + '</span>' +
         '<span class="grow"><b>' + esc(stu ? S.displayName(db, stu) : '—') + '</b> ' + esc(x.note) +
         '<br><span class="muted">' + esc(x.date) + '</span></span>' +
         '<button class="danger-link" data-act="perf-del" data-id="' + esc(x.id) + '">删</button></div>';
@@ -1754,7 +1779,7 @@
 
   function modalPerf() {
     if (!needStudents()) { toast('先到「名册」添加学生'); return; }
-    var kinds = ['发言', '进步', '作业', '互助', '提醒', '待改进'];
+    var kinds = PERF_KINDS;
     openModal('记一笔课堂表现', '<div class="form-row"><label>学生 *</label><select id="f-stu">' + stuOptions() + '</select></div>' +
       '<div class="form-row"><label>类型</label><div class="pill-row" id="f-kinds">' +
       kinds.map(function (k, i) { return '<span class="pill' + (i === 0 ? ' on' : '') + '" data-k="' + k + '">' + k + '</span>'; }).join('') +
@@ -1763,7 +1788,7 @@
       '<div class="form-row"><label>具体事实 *</label><textarea id="f-note" placeholder="如：主动上台讲清了试商过程"></textarea></div>',
       function () {
         var note = $('#f-note').value.trim(); if (!note) { toast('写一句具体事实'); return false; }
-        var kind = ($('#f-kinds .pill.on') || {}).dataset ? $('#f-kinds .pill.on').dataset.k : '发言';
+        var kind = ($('#f-kinds .pill.on') || {}).dataset ? $('#f-kinds .pill.on').dataset.k : '上课表现';
         state.db.perf.push({
           id: S.uid('pf'), studentId: $('#f-stu').value, kind: kind,
           date: $('#f-date').value || S.today(), note: note,
